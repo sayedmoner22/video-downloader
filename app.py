@@ -117,7 +117,9 @@ def build_format(quality):
         return ("bestvideo[height<={c}][ext=mp4]+bestaudio[ext=m4a]/"
                 "bestvideo[height<={c}]+bestaudio/"
                 "best[height<={c}]/"
-                "best[ext=mp4]/best").format(c=cap)
+                "bestvideo[ext=mp4]+bestaudio[ext=m4a]/"
+                "bestvideo+bestaudio/"
+                "best").format(c=cap)
     return "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best"
 
 
@@ -212,6 +214,11 @@ def run_job(job_id, url, quality):
         files = [p for p in workdir.iterdir() if p.is_file()]
         if not files:
             raise RuntimeError("مفيش ملف اتخزن بعد التنزيل.")
+        if quality != "mp3":
+            videos = [p for p in files
+                      if p.suffix.lower() in (".mp4", ".mkv", ".webm", ".mov", ".m4v")]
+            if videos:
+                files = videos
         target = max(files, key=lambda p: p.stat().st_mtime)
 
         title = (info.get("title") if isinstance(info, dict) else None) or target.stem
