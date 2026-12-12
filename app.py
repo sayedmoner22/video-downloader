@@ -32,6 +32,14 @@ if QUALITY_CAP not in ("", "480", "720", "1080"):
 app = Flask(__name__)
 app.config["JSON_AS_ASCII"] = False
 
+
+@app.after_request
+def _no_store(resp):
+    resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    resp.headers["Pragma"] = "no-cache"
+    resp.headers["Expires"] = "0"
+    return resp
+
 _jobs = {}
 _lock = threading.Lock()
 _slots = threading.BoundedSemaphore(MAX_CONCURRENT)
@@ -347,6 +355,10 @@ function reset(){
   statusBox.classList.remove('show');
   errBox.classList.remove('show');
   okBox.classList.remove('show');
+  $('oktitle').textContent = '';
+  $('okmeta').textContent = '';
+  const oldLink = $('oklink');
+  if(oldLink){ oldLink.removeAttribute('href'); oldLink.href = '#'; }
   $('bar').style.width = '0%';
   $('pct').textContent = '0%';
   $('extra').textContent = '';
