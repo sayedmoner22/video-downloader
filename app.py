@@ -10,6 +10,7 @@ import sys
 import time
 import uuid
 import shutil
+import subprocess
 import threading
 import traceback
 from pathlib import Path
@@ -116,19 +117,84 @@ def valid_url(url):
 
 
 def build_format(quality):
+    """اختيار الصيغة.
+
+    الأهم: H.264 (avc1) مع AAC (mp4a) الأول في كل مستوى جودة، لأن AV1/VP9
+    مش بيشتغلوا على آيفون وأجهزة كتير. بعد كده أي mp4، وبعدين أي حاجة.
+    الترتيب: دمج فيديو+صوت، ثم فيديو+صوت، ثم ملف واحد جاهز، ثم أي جودة.
+    """
     if quality == "mp3":
         return "bestaudio/best"
     if quality == "best" and QUALITY_CAP:
         quality = QUALITY_CAP
     if quality in ("1080", "720", "480"):
         cap = quality
-        return ("bestvideo[height<={c}][ext=mp4]+bestaudio[ext=m4a]/"
+        return ("bestvideo[height<={c}][vcodec^=avc1]+bestaudio[acodec^=mp4a]/"
+                "bestvideo[height<={c}][vcodec^=avc1]+bestaudio[ext=m4a]/"
+                "bestvideo[height<={c}][vcodec^=avc1]+bestaudio/"
+                "best[height<={c}][ext=mp4][vcodec^=avc1]/"
+                "best[height<={c}][ext=mp4]/"
+                "bestvideo[height<={c}][ext=mp4]+bestaudio[ext=m4a]/"
                 "bestvideo[height<={c}]+bestaudio/"
                 "best[height<={c}]/"
+                "bestvideo[vcodec^=avc1]+bestaudio[acodec^=mp4a]/"
                 "bestvideo[ext=mp4]+bestaudio[ext=m4a]/"
                 "bestvideo+bestaudio/"
                 "best").format(c=cap)
-    return "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best"
+    return ("bestvideo[vcodec^=avc1]+bestaudio[acodec^=mp4a]/"
+            "bestvideo[vcodec^=avc1]+bestaudio[ext=m4a]/"
+            "bestvideo[vcodec^=avc1]+bestaudio/"
+            "best[ext=mp4][vcodec^=avc1]/"
+            "best[ext=mp4]/"
+            "bestvideo[ext=mp4]+bestaudio[ext=m4a]/"
+            "bestvideo+bestaudio/"
+            "best")
+
+
+def picked_vcodec(info):
+    """كوديك الفيديو اللي اتختار فعلاً من بيانات yt-dlp."""
+    if not isinstance(info, dict):
+        return ""
+    for f in (info.get("requested_formats") or []):
+        vc = (f.get("vcodec") or "").lower()
+        if vc and vc != "none":
+            return vc
+    vc = (info.get("vcodec") or "").lower()
+    return "" if vc == "none" else vc
+
+
+def ensure_h264(target, info, duration):
+    """لو الفيديو طلع AV1/VP9 نحوّله H.264 عشان يشتغل على آيفون وأي جهاز."""
+    codec = picked_vcodec(info)
+    if not codec or codec.startswith("avc") or codec.startswith("h264"):
+        return target
+    if not FFMPEG:
+        return target
+    if duration and duration > 900:
+        return target
+    out = target.with_name(target.stem + " h264.mp4")
+    cmd = [FFMPEG, "-y", "-i", str(target),
+           "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+           "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
+           "-movflags", "+faststart", str(out)]
+    try:
+        proc = subprocess.run(cmd, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.PIPE, timeout=900)
+        if proc.returncode == 0 and out.exists() and out.stat().st_size > 0:
+            try:
+                target.unlink()
+            except OSError:
+                pass
+            return out
+        sys.stderr.write("h264 transcode failed: %s\n" % (proc.stderr or b"")[-400:])
+    except Exception as exc:  # noqa: BLE001
+        sys.stderr.write("h264 transcode error: %s\n" % exc)
+    try:
+        if out.exists():
+            out.unlink()
+    except OSError:
+        pass
+    return target
 
 
 def base_opts():
@@ -231,6 +297,10 @@ def run_job(job_id, url, quality):
 
         title = (info.get("title") if isinstance(info, dict) else None) or target.stem
         duration = info.get("duration") if isinstance(info, dict) else None
+        if quality != "mp3":
+            set_job(job_id, status="processing", percent=100,
+                    message="بيتأكد إن الفيديو يشتغل على أي جهاز...")
+            target = ensure_h264(target, info, duration)
         set_job(job_id, status="done", percent=100,
                 message="خلص التنزيل.",
                 filepath=str(target),
