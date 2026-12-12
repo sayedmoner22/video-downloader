@@ -166,8 +166,10 @@ def picked_vcodec(info):
 def ensure_h264(target, info, duration):
     """لو الفيديو طلع AV1/VP9 نحوّله H.264 عشان يشتغل على آيفون وأي جهاز."""
     codec = picked_vcodec(info)
-    if not codec or codec.startswith("avc") or codec.startswith("h264"):
+    if codec and (codec.startswith("avc") or codec.startswith("h264")):
         return target
+    if not codec and target.suffix.lower() in (".mp4", ".m4v", ".mov"):
+        return target  # الكوديك مش معروف بس الامتداد متوافق، منلمسش الملف
     if not FFMPEG:
         return target
     if duration and duration > 900:
