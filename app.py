@@ -112,15 +112,12 @@ def build_format(quality):
         return "bestaudio/best"
     if quality == "best" and QUALITY_CAP:
         quality = QUALITY_CAP
-    if quality == "1080":
-        return ("bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/"
-                "bestvideo[height<=1080]+bestaudio/best[height<=1080]")
-    if quality == "720":
-        return ("bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/"
-                "bestvideo[height<=720]+bestaudio/best[height<=720]")
-    if quality == "480":
-        return ("bestvideo[height<=480][ext=mp4]+bestaudio[ext=m4a]/"
-                "bestvideo[height<=480]+bestaudio/best[height<=480]")
+    if quality in ("1080", "720", "480"):
+        cap = quality
+        return ("bestvideo[height<={c}][ext=mp4]+bestaudio[ext=m4a]/"
+                "bestvideo[height<={c}]+bestaudio/"
+                "best[height<={c}]/"
+                "best[ext=mp4]/best").format(c=cap)
     return "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best"
 
 
